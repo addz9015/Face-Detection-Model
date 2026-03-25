@@ -1,0 +1,10 @@
+keras-facenet
+matplotlib
+mediapipe
+mtcnn
+numpy
+opencv-python
+qrcode[pil]
+scikit-learn
+tensorflow
+ultralytics
