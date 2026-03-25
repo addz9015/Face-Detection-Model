@@ -1,0 +1,33 @@
+# Virtual environments
+.venv/
+qkd_env/
+venv/
+env/
+
+# Data and datasets
+data/
+data.pickle
+
+# Large binary model files
+yolov8n.pt
+
+# Generated images/outputs
+qrcode.png
+*.png
+*.jpg
+*.jpeg
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
