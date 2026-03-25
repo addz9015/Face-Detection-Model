@@ -1,95 +1,119 @@
+import argparse
+import logging
 import os
 import pickle
-import mediapipe as mp
-import cv2
-import tensorflow as tf
-import logging
-import matplotlib.pyplot as plt
+from pathlib import Path
 
-# Suppress TensorFlow warnings
 os.environ["TF_ENABLE_ONEDNN_OPTS"] = "0"
-tf.get_logger().setLevel('ERROR')  # Reduce TensorFlow logs
 
-# Suppress other logs
+import cv2
+import matplotlib.pyplot as plt
+import mediapipe as mp
+import tensorflow as tf
+
+
+tf.get_logger().setLevel("ERROR")
 logging.getLogger("absl").setLevel(logging.ERROR)
 
-# Initialize MediaPipe Hands
-mp_hands = mp.solutions.hands
-hands = mp_hands.Hands(static_image_mode=True, min_detection_confidence=0.3)
 
-# Define dataset directory correctly
-DATA_DIR = r"C:\Bio\data"
+def parse_args():
+    parser = argparse.ArgumentParser(description="Create a landmark dataset from hand images.")
+    parser.add_argument(
+        "--data-dir",
+        default=Path(__file__).resolve().parent / "data",
+        type=Path,
+        help="Directory containing one subfolder per class.",
+    )
+    parser.add_argument(
+        "--output",
+        default=Path(__file__).resolve().parent / "data.pickle",
+        type=Path,
+        help="Path to the output pickle file.",
+    )
+    parser.add_argument(
+        "--preview",
+        action="store_true",
+        help="Display landmark previews while processing images.",
+    )
+    return parser.parse_args()
 
-# Check if dataset directory exists
-if not os.path.exists(DATA_DIR):
-    print(f"Error: Dataset directory '{DATA_DIR}' not found.")
-    exit()
 
-data = []
-labels = []
+def show_preview(image_rgb, results, image_size, class_name):
+    plt.figure(figsize=(5, 5))
+    plt.imshow(image_rgb)
+    plt.axis("off")
+    for hand_landmarks in results.multi_hand_landmarks:
+        for landmark in hand_landmarks.landmark:
+            plt.scatter(landmark.x * image_size, landmark.y * image_size, c="red", s=10)
+    plt.title(f"Hand Landmark Detection - Class {class_name}")
+    plt.show()
+    plt.close()
 
-# Process each class folder
-for dir_ in os.listdir(DATA_DIR):
-    class_path = os.path.join(DATA_DIR, dir_)
 
-    if not os.path.isdir(class_path):  # Skip non-directory files
-        continue
+def build_dataset(data_dir, preview):
+    mp_hands = mp.solutions.hands
+    hands = mp_hands.Hands(static_image_mode=True, min_detection_confidence=0.3)
+    data = []
+    labels = []
 
-    for img_path in os.listdir(class_path):
-        img_full_path = os.path.join(class_path, img_path)
-
-        # Read image safely
-        img = cv2.imread(img_full_path)
-        if img is None:
-            print(f"Warning: Could not read image {img_full_path}. Skipping...")
+    for class_dir in sorted(data_dir.iterdir()):
+        if not class_dir.is_dir():
             continue
 
-        # Ensure square image (fixes MediaPipe NORM_RECT warning)
-        size = max(img.shape[:2])  # Get max dimension
-        img = cv2.resize(img, (size, size))  # Resize to square
+        for image_path in sorted(class_dir.iterdir()):
+            img = cv2.imread(str(image_path))
+            if img is None:
+                print(f"Warning: Could not read image {image_path}. Skipping...")
+                continue
 
-        # Convert to RGB and optimize for MediaPipe
-        img_rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-        img_rgb.flags.writeable = False  # Optimize for processing
+            image_size = max(img.shape[:2])
+            img = cv2.resize(img, (image_size, image_size))
+            img_rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+            img_rgb.flags.writeable = False
 
-        # Process hand landmarks
-        results = hands.process(img_rgb)
-        if results.multi_hand_landmarks:
+            results = hands.process(img_rgb)
+            if not results.multi_hand_landmarks:
+                continue
+
             data_aux = []
-            x_ = []
-            y_ = []
+            x_coords = []
+            y_coords = []
 
             for hand_landmarks in results.multi_hand_landmarks:
-                for i in range(len(hand_landmarks.landmark)):
-                    x_.append(hand_landmarks.landmark[i].x)
-                    y_.append(hand_landmarks.landmark[i].y)
+                for landmark in hand_landmarks.landmark:
+                    x_coords.append(landmark.x)
+                    y_coords.append(landmark.y)
 
-                # Normalize landmark positions
-                for i in range(len(hand_landmarks.landmark)):
-                    x = hand_landmarks.landmark[i].x
-                    y = hand_landmarks.landmark[i].y
-                    data_aux.append(x - min(x_))
-                    data_aux.append(y - min(y_))
+                min_x = min(x_coords)
+                min_y = min(y_coords)
+                for landmark in hand_landmarks.landmark:
+                    data_aux.append(landmark.x - min_x)
+                    data_aux.append(landmark.y - min_y)
 
             data.append(data_aux)
-            labels.append(dir_)
+            labels.append(class_dir.name)
 
-            # 🔹 **Matplotlib Visualization (Show the Hand Landmarks)**
-            plt.figure(figsize=(5, 5))
-            plt.imshow(img_rgb)
-            plt.axis("off")  # Hide axes
-            for hand_landmarks in results.multi_hand_landmarks:
-                for i in range(len(hand_landmarks.landmark)):
-                    plt.scatter(
-                        hand_landmarks.landmark[i].x * size, 
-                        hand_landmarks.landmark[i].y * size, 
-                        c="red", s=10
-                    )
-            plt.title(f"Hand Landmark Detection - Class {dir_}")
-            plt.show()  # Show the image with landmarks
+            if preview:
+                show_preview(img_rgb, results, image_size, class_dir.name)
 
-# Save dataset
-with open("data.pickle", "wb") as f:
-    pickle.dump({"data": data, "labels": labels}, f)
+    hands.close()
+    return data, labels
 
-print("✅ Dataset successfully saved to 'data.pickle' with Matplotlib visualization!")
+
+def main():
+    args = parse_args()
+    data_dir = args.data_dir.resolve()
+    output_path = args.output.resolve()
+
+    if not data_dir.exists():
+        raise FileNotFoundError(f"Dataset directory '{data_dir}' not found.")
+
+    data, labels = build_dataset(data_dir, args.preview)
+    with open(output_path, "wb") as file_obj:
+        pickle.dump({"data": data, "labels": labels}, file_obj)
+
+    print(f"Saved {len(data)} samples to '{output_path}'.")
+
+
+if __name__ == "__main__":
+    main()
