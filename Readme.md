@@ -177,8 +177,6 @@ implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
 
 ## 📄 License
 
-This project is licensed under the MIT License.
+This project is licensed under the MIT Licens
 
----
 
-> Built using Kotlin and CoinGecko API
